@@ -1,0 +1,189 @@
+services:
+  # Apache Solr 8.11
+  solr:
+    image: solr:8.11
+    container_name: demo-solr
+    ports:
+      - "8983:8983"
+    environment:
+      - SOLR_HEAP=4g
+      - SOLR_JAVA_MEM=-Xms4g -Xmx4g
+    volumes:
+      - ./solr/conf:/opt/solr-conf:ro
+      - solr-data:/var/solr
+      - data-volume:/data:ro
+    networks:
+      - search-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8983/solr/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    command: solr-precreate articles /opt/solr-conf
+
+  # OpenSearch 2.x
+  opensearch:
+    image: opensearchproject/opensearch:latest
+    container_name: demo-opensearch
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    environment:
+      - discovery.type=single-node
+      - OPENSEARCH_JAVA_OPTS=-Xms4g -Xmx4g
+      - DISABLE_SECURITY_PLUGIN=true
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=DemoPassword@2024
+      - bootstrap.memory_lock=true
+    volumes:
+      - ./opensearch/mappings:/usr/share/opensearch/mappings:ro
+      - opensearch-data:/usr/share/opensearch/data
+      - data-volume:/data:ro
+    networks:
+      - search-network
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # Data generator - runs once to create articles.json
+  data-generator:
+    image: bash:latest
+    container_name: demo-data-generator
+    volumes:
+      - ./init/generate-data.sh:/scripts/generate-data.sh:ro
+      - data-volume:/data
+    networks:
+      - search-network
+    command: >
+      bash -c "
+        if [ ! -f /data/articles.json ]; then
+          echo 'Generating 100,000 newspaper articles...';
+          bash /scripts/generate-data.sh;
+        else
+          echo 'Data already exists, skipping generation';
+        fi
+      "
+
+  # Solr initialization - indexes data
+  solr-init:
+    image: curlimages/curl:latest
+    container_name: demo-solr-init
+    volumes:
+      - data-volume:/data:ro
+    networks:
+      - search-network
+    depends_on:
+      solr:
+        condition: service_healthy
+      data-generator:
+        condition: service_completed_successfully
+    command: >
+      sh -c '
+        echo "=========================================" &&
+        echo "Solr Indexing" &&
+        echo "=========================================" &&
+        echo "Checking if data already indexed..." &&
+        COUNT=$$(curl -sf "http://demo-solr:8983/solr/articles/select?q=*:*&rows=0&wt=json" | grep -o "numFound\":[0-9]*" | grep -o "[0-9]*" || echo "0") &&
+        if [ "$$COUNT" -ge 100000 ]; then
+          echo "Data already indexed ($$COUNT documents). Skipping." &&
+          exit 0;
+        fi &&
+        echo "Indexing 100,000 articles to Solr..." &&
+        curl -sf -X POST -H "Content-Type: application/json" --data-binary @/data/articles.json "http://demo-solr:8983/solr/articles/update/json/docs?commit=true" &&
+        echo "" &&
+        echo "Verifying..." &&
+        sleep 2 &&
+        COUNT=$$(curl -sf "http://demo-solr:8983/solr/articles/select?q=*:*&rows=0&wt=json" | grep -o "numFound\":[0-9]*" | grep -o "[0-9]*") &&
+        echo "Total documents in Solr: $$COUNT" &&
+        echo "=========================================" &&
+        echo "Solr indexing complete!"
+      '
+    restart: "no"
+
+  # OpenSearch initialization - creates index and indexes data
+  opensearch-init:
+    image: badouralix/curl-jq:latest
+    container_name: demo-opensearch-init
+    volumes:
+      - ./opensearch/mappings:/mappings:ro
+      - data-volume:/data:ro
+    networks:
+      - search-network
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      data-generator:
+        condition: service_completed_successfully
+    command: >
+      sh -c '
+        echo "=========================================" &&
+        echo "OpenSearch Indexing" &&
+        echo "=========================================" &&
+        echo "Checking if index exists with data..." &&
+        COUNT=$$(curl -sf "http://demo-opensearch:9200/articles/_count" 2>/dev/null | jq -r ".count // 0" || echo "0") &&
+        if [ "$$COUNT" -ge 100000 ]; then
+          echo "Data already indexed ($$COUNT documents). Skipping." &&
+          exit 0;
+        fi &&
+        echo "Creating index with mapping..." &&
+        curl -sf -X DELETE "http://demo-opensearch:9200/articles" 2>/dev/null || true &&
+        curl -sf -X PUT -H "Content-Type: application/json" --data-binary @/mappings/articles-mapping.json "http://demo-opensearch:9200/articles" &&
+        echo "" &&
+        echo "Converting JSON to NDJSON and indexing..." &&
+        echo "This may take a few minutes..." &&
+        jq -c ".[]" /data/articles.json | while read doc; do
+          echo "{\"index\":{\"_index\":\"articles\"}}"
+          echo "$$doc"
+        done > /tmp/bulk.ndjson &&
+        split -l 20000 /tmp/bulk.ndjson /tmp/bulk_part_ &&
+        for f in /tmp/bulk_part_*; do
+          echo "Indexing batch $$f..." &&
+          curl -sf -X POST -H "Content-Type: application/x-ndjson" --data-binary @$$f "http://demo-opensearch:9200/_bulk" > /dev/null
+        done &&
+        echo "Refreshing index..." &&
+        curl -sf -X POST "http://demo-opensearch:9200/articles/_refresh" &&
+        echo "" &&
+        sleep 2 &&
+        COUNT=$$(curl -sf "http://demo-opensearch:9200/articles/_count" | jq -r ".count") &&
+        echo "Total documents in OpenSearch: $$COUNT" &&
+        echo "=========================================" &&
+        echo "OpenSearch indexing complete!"
+      '
+    restart: "no"
+
+  # OpenSearch Dashboards (UI)
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:latest
+    container_name: demo-opensearch-dashboards
+    ports:
+      - "5601:5601"
+    environment:
+      - OPENSEARCH_HOSTS=["http://demo-opensearch:9200"]
+      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true
+    networks:
+      - search-network
+    depends_on:
+      opensearch:
+        condition: service_healthy
+
+networks:
+  search-network:
+    driver: bridge
+
+volumes:
+  solr-data:
+    driver: local
+  opensearch-data:
+    driver: local
+  data-volume:
+    driver: local

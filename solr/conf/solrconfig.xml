@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Solr Configuration for Newspaper Articles Demo
+  Simplified configuration focusing on core search functionality
+  Based on Solr 8.11 defaults with customizations for our use case
+-->
+<config>
+
+  <!-- Lucene version compatibility -->
+  <luceneMatchVersion>8.11</luceneMatchVersion>
+
+  <!--
+    DATA DIRECTORY
+    Where Solr stores index files
+  -->
+  <dataDir>${solr.data.dir:}</dataDir>
+
+  <!--
+    DIRECTORY FACTORY
+    Defines how Solr accesses files
+  -->
+  <directoryFactory name="DirectoryFactory" class="${solr.directoryFactory:solr.NRTCachingDirectoryFactory}"/>
+
+  <!--
+    CODEC FACTORY
+    Defines how Solr compresses and stores data
+  -->
+  <codecFactory class="solr.SchemaCodecFactory"/>
+
+  <!--
+    INDEX CONFIG
+    Settings that control how Solr builds and maintains the index
+  -->
+  <indexConfig>
+    <lockType>${solr.lock.type:native}</lockType>
+
+    <!-- RAM buffer size for indexing -->
+    <ramBufferSizeMB>100</ramBufferSizeMB>
+
+    <!-- Maximum number of segments to merge at once -->
+    <maxBufferedDocs>1000</maxBufferedDocs>
+
+    <!-- Commit settings -->
+    <writeLockTimeout>1000</writeLockTimeout>
+  </indexConfig>
+
+  <!--
+    UPDATE HANDLER
+    Configures how Solr processes document updates
+  -->
+  <updateHandler class="solr.DirectUpdateHandler2">
+
+    <!-- Update log for durability and recovery -->
+    <updateLog>
+      <str name="dir">${solr.ulog.dir:}</str>
+      <int name="numVersionBuckets">${solr.ulog.numVersionBuckets:65536}</int>
+    </updateLog>
+
+    <!--
+      Auto-commit configuration
+      Hard commit: Makes changes durable on disk
+      Soft commit: Makes changes visible for searching without disk write
+    -->
+    <autoCommit>
+      <maxTime>${solr.autoCommit.maxTime:15000}</maxTime>
+      <openSearcher>false</openSearcher>
+    </autoCommit>
+
+    <autoSoftCommit>
+      <maxTime>${solr.autoSoftCommit.maxTime:1000}</maxTime>
+    </autoSoftCommit>
+
+  </updateHandler>
+
+  <!--
+    QUERY CONFIGURATION
+    Settings for query processing
+  -->
+
+  <!-- Query result cache -->
+  <query>
+    <maxBooleanClauses>${solr.max.booleanClauses:1024}</maxBooleanClauses>
+
+    <filterCache class="solr.CaffeineCache"
+                 size="512"
+                 initialSize="512"
+                 autowarmCount="0"/>
+
+    <queryResultCache class="solr.CaffeineCache"
+                      size="512"
+                      initialSize="512"
+                      autowarmCount="0"/>
+
+    <documentCache class="solr.CaffeineCache"
+                   size="512"
+                   initialSize="512"
+                   autowarmCount="0"/>
+
+    <enableLazyFieldLoading>true</enableLazyFieldLoading>
+  </query>
+
+  <!--
+    REQUEST HANDLERS
+    Define endpoints and how they process requests
+  -->
+
+  <!--
+    Standard SELECT handler
+    Main search endpoint: /solr/articles/select
+    Supports various query parameters for searching
+  -->
+  <requestHandler name="/select" class="solr.SearchHandler">
+    <lst name="defaults">
+      <str name="echoParams">explicit</str>
+      <int name="rows">10</int>
+      <str name="df">_text_</str>  <!-- Default search field -->
+      <str name="wt">json</str>     <!-- Default response format -->
+      <str name="indent">true</str>
+    </lst>
+  </requestHandler>
+
+  <!--
+    Query handler
+    Alternative endpoint with similar functionality
+  -->
+  <requestHandler name="/query" class="solr.SearchHandler">
+    <lst name="defaults">
+      <str name="echoParams">explicit</str>
+      <str name="wt">json</str>
+      <str name="indent">true</str>
+    </lst>
+  </requestHandler>
+
+  <!--
+    Update handler for adding/updating documents
+    Endpoint: /solr/articles/update
+  -->
+  <requestHandler name="/update" class="solr.UpdateRequestHandler"/>
+
+  <!--
+    JSON update handler
+    Endpoint for bulk JSON document imports
+    Used by our indexing script
+  -->
+  <requestHandler name="/update/json/docs" class="solr.UpdateRequestHandler">
+    <lst name="defaults">
+      <str name="stream.contentType">application/json</str>
+    </lst>
+  </requestHandler>
+
+  <!--
+    Admin handlers for collection management
+  -->
+  <requestHandler name="/admin/ping" class="solr.PingRequestHandler">
+    <lst name="invariants">
+      <str name="q">*:*</str>
+    </lst>
+    <lst name="defaults">
+      <str name="echoParams">all</str>
+    </lst>
+  </requestHandler>
+
+  <requestHandler name="/admin/system" class="solr.SystemInfoHandler"/>
+
+  <!--
+    SEARCH COMPONENTS
+    Components that can be used by request handlers
+  -->
+
+  <!-- Standard query component -->
+  <searchComponent name="query" class="solr.QueryComponent"/>
+
+  <!-- Faceting component -->
+  <searchComponent name="facet" class="solr.FacetComponent"/>
+
+  <!-- Highlighting component for showing matched text -->
+  <searchComponent name="highlight" class="solr.HighlightComponent"/>
+
+  <!--
+    QUERY PARSER
+    Default query parser configuration
+  -->
+  <queryParser name="edismax" class="solr.ExtendedDismaxQParserPlugin"/>
+
+  <!--
+    ADMIN CONFIGURATION
+  -->
+  <admin>
+    <defaultQuery>*:*</defaultQuery>
+  </admin>
+
+</config>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Solr Managed Schema for Newspaper Articles
+  This schema defines the structure for indexing blog posts/newspaper articles
+  Focus: Core search features with text analysis
+-->
+<schema name="articles" version="1.6">
+
+  <!-- String field type - exact match, no analysis -->
+  <fieldType name="string" class="solr.StrField" sortMissingLast="true" docValues="true"/>
+
+  <!-- Integer field type -->
+  <fieldType name="pint" class="solr.IntPointField" docValues="true"/>
+
+  <!-- Long field type for version -->
+  <fieldType name="plong" class="solr.LongPointField" docValues="true"/>
+
+  <!-- Date field type - ISO 8601 format -->
+  <fieldType name="pdate" class="solr.DatePointField" docValues="true"/>
+
+  <!--
+    Text field type with English analysis (simplified - no external files)
+    - Standard Tokenizer: Splits text on whitespace and punctuation
+    - Lower Case Filter: Converts all text to lowercase
+    - Porter Stem Filter: Reduces words to their root form
+  -->
+  <fieldType name="text_en" class="solr.TextField" positionIncrementGap="100">
+    <analyzer type="index">
+      <tokenizer class="solr.StandardTokenizerFactory"/>
+      <filter class="solr.LowerCaseFilterFactory"/>
+      <filter class="solr.PorterStemFilterFactory"/>
+    </analyzer>
+    <analyzer type="query">
+      <tokenizer class="solr.StandardTokenizerFactory"/>
+      <filter class="solr.LowerCaseFilterFactory"/>
+      <filter class="solr.PorterStemFilterFactory"/>
+    </analyzer>
+  </fieldType>
+
+  <!-- FIELD DEFINITIONS -->
+
+  <!-- Unique identifier for each article (must be string for uniqueKey) -->
+  <field name="id" type="string" indexed="true" stored="true" required="true"/>
+
+  <!-- Article headline/title - searchable text -->
+  <field name="title" type="text_en" indexed="true" stored="true"/>
+
+  <!-- Article body/content - searchable text -->
+  <field name="body" type="text_en" indexed="true" stored="true"/>
+
+  <!-- Author name - exact match string -->
+  <field name="author" type="string" indexed="true" stored="true"/>
+
+  <!-- Publication date -->
+  <field name="publish_date" type="pdate" indexed="true" stored="true"/>
+
+  <!-- Catch-all field that copies all searchable text -->
+  <field name="_text_" type="text_en" indexed="true" stored="false" multiValued="true"/>
+
+  <!-- Version field required by Solr for optimistic concurrency -->
+  <field name="_version_" type="plong" indexed="false" stored="false"/>
+
+  <!-- COPY FIELDS -->
+  <copyField source="title" dest="_text_"/>
+  <copyField source="body" dest="_text_"/>
+  <copyField source="author" dest="_text_"/>
+
+  <!-- UNIQUE KEY -->
+  <uniqueKey>id</uniqueKey>
+
+</schema>

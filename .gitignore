@@ -1,0 +1,16 @@
+# Data files
+*.json
+!opensearch/mappings/*.json
+
+# Docker volumes
+data/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,178 @@
+###############################################################################
+# Solr vs OpenSearch - Query Examples
+#
+# This file contains example queries for both Solr and OpenSearch
+# Use with VS Code REST Client extension or any HTTP client
+#
+# Prerequisites:
+# - Both services must be running (docker-compose up)
+# - Data must be indexed (automatic on first startup)
+#
+# URLs:
+# - Solr: http://localhost:8983
+# - OpenSearch: http://localhost:9200
+###############################################################################
+
+###############################################################################
+# SOLR QUERIES
+###############################################################################
+
+### 1. SOLR: Simple keyword search in title
+# Searches for articles with "Economic" in the title
+GET http://localhost:8983/solr/articles/select?q=title:Economic&rows=5&wt=json&indent=true
+
+### 2. SOLR: Full-text search across all fields
+# Searches for "technology" in any searchable field (title, body, author)
+GET http://localhost:8983/solr/articles/select?q=technology&rows=5&wt=json&indent=true
+
+### 3. SOLR: Author-specific search
+# Finds all articles by a specific author
+GET http://localhost:8983/solr/articles/select?q=author:"Sarah Johnson"&rows=5&wt=json&indent=true
+
+### 4. SOLR: Date range filtering
+# Finds articles published in 2023
+GET http://localhost:8983/solr/articles/select?q=*:*&fq=publish_date:[2023-01-01T00:00:00Z TO 2023-12-31T23:59:59Z]&rows=5&wt=json&indent=true
+
+### 5. SOLR: Combined query with field boosting
+# Searches with title boosted (more important than body)
+GET http://localhost:8983/solr/articles/select?q=title:Economic^2 OR body:trade&sort=score desc&rows=5&wt=json&indent=true
+
+### SOLR: Get total document count
+GET http://localhost:8983/solr/articles/select?q=*:*&rows=0&wt=json
+
+###############################################################################
+# OPENSEARCH QUERIES
+###############################################################################
+
+### 1. OPENSEARCH: Simple keyword search in title
+# Searches for articles with "Economic" in the title
+POST http://localhost:9200/articles/_search
+Content-Type: application/json
+# No auth required - security disabled for demo
+
+{
+  "query": {
+    "match": {
+      "title": "Economic"
+    }
+  },
+  "size": 5
+}
+
+### 2. OPENSEARCH: Full-text search across title and body
+# Searches for "technology" in both title and body fields
+POST http://localhost:9200/articles/_search
+Content-Type: application/json
+# No auth required - security disabled for demo
+
+{
+  "query": {
+    "multi_match": {
+      "query": "technology",
+      "fields": ["title", "body"]
+    }
+  },
+  "size": 5
+}
+
+### 3. OPENSEARCH: Author-specific search
+# Finds all articles by a specific author (exact match)
+POST http://localhost:9200/articles/_search
+Content-Type: application/json
+# No auth required - security disabled for demo
+
+{
+  "query": {
+    "term": {
+      "author": "Sarah Johnson"
+    }
+  },
+  "size": 5
+}
+
+### 4. OPENSEARCH: Date range filtering
+# Finds articles published in 2023
+POST http://localhost:9200/articles/_search
+Content-Type: application/json
+# No auth required - security disabled for demo
+
+{
+  "query": {
+    "range": {
+      "publish_date": {
+        "gte": "2023-01-01T00:00:00Z",
+        "lte": "2023-12-31T23:59:59Z"
+      }
+    }
+  },
+  "size": 5
+}
+
+### 5. OPENSEARCH: Combined query with field boosting
+# Bool query with title boosted (more important than body)
+POST http://localhost:9200/articles/_search
+Content-Type: application/json
+# No auth required - security disabled for demo
+
+{
+  "query": {
+    "bool": {
+      "should": [
+        {
+          "match": {
+            "title": {
+              "query": "Economic",
+              "boost": 2.0
+            }
+          }
+        },
+        {
+          "match": {
+            "body": "trade"
+          }
+        }
+      ]
+    }
+  },
+  "size": 5,
+  "sort": [
+    {
+      "_score": {
+        "order": "desc"
+      }
+    }
+  ]
+}
+
+### OPENSEARCH: Get total document count
+GET http://localhost:9200/articles/_count
+# No auth required - security disabled for demo
+
+###############################################################################
+# COMPARISON NOTES
+###############################################################################
+
+# QUERY SYNTAX:
+# - Solr uses URL query parameters (simpler for basic queries)
+# - OpenSearch uses JSON DSL (more structured, better for complex queries)
+#
+# AUTHENTICATION:
+# - Solr: No authentication in this demo (can be added)
+# - OpenSearch: Basic authentication required (admin/Admin@123)
+#
+# FIELD BOOSTING:
+# - Solr: title:Economic^2 (caret notation in query string)
+# - OpenSearch: "boost": 2.0 (explicit in JSON structure)
+#
+# RESPONSE FORMAT:
+# - Solr: Customizable with wt parameter (json, xml, csv, etc.)
+# - OpenSearch: Always JSON (more consistent)
+#
+# DATE FILTERING:
+# - Solr: Uses filter query (fq) parameter with range syntax
+# - OpenSearch: Uses range query in the main query structure
+#
+# LEARNING CURVE:
+# - Solr: Easier to start with simple queries (URL-based)
+# - OpenSearch: Steeper initial learning curve but more powerful
+###############################################################################
